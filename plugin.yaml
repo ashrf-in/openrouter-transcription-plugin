@@ -1,0 +1,13 @@
+name: transcription-openrouter
+version: 1.0.0
+description: "Speech-to-text via OpenRouter's JSON/base64 /audio/transcriptions endpoint (e.g. Microsoft MAI-Transcribe 1.5, Whisper Large v3, GPT-4o Transcribe). Requires OPENROUTER_API_KEY. Select with stt.provider: openrouter."
+author: NousResearch
+kind: backend
+manifest_version: 1
+requires_env:
+  - name: OPENROUTER_API_KEY
+    description: "OpenRouter API key for transcription API access"
+    url: "https://openrouter.ai/keys"
+    secret: true
+provides_transcription_providers:
+  - openrouter
