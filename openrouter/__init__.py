@@ -1,0 +1,1 @@
+"""OpenRouter transcription provider implementation."""

@@ -27,6 +27,7 @@ stt:
   provider: openrouter
   openrouter:
     model: microsoft/mai-transcribe-1.5  # any OpenRouter STT model id
+    fallback_model: openai/whisper-large-v3 # optional single fallback model
     base_url: ""                          # defaults to https://openrouter.ai/api/v1
     language: ""                          # ISO-639-1 (e.g. "en"); auto-detect by default
 ```
@@ -38,6 +39,10 @@ Any STT-compatible model available on OpenRouter, including:
 - `microsoft/mai-transcribe-1.5` (default)
 - `openai/whisper-large-v3`
 - `openai/gpt-4o-transcribe`
+
+If `fallback_model` is configured, the primary model is tried first and the
+fallback is tried once only when the primary request fails or returns an empty
+transcript. If it is omitted, the plugin makes one request as before.
 
 ## Requirements
 
