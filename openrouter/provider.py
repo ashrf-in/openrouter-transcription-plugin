@@ -12,6 +12,7 @@ Per-provider config is read from the ``stt.openrouter`` namespace::
       provider: openrouter
       openrouter:
         model: microsoft/mai-transcribe-1.5   # any OpenRouter STT model id
+        fallback_model: openai/whisper-large-v3 # optional single fallback model
         api_key: ""                            # falls back to OPENROUTER_API_KEY
         base_url: ""                           # falls back to OpenRouter
         language: ""                           # ISO-639-1; auto-detect by default
@@ -129,7 +130,11 @@ class OpenRouterTranscriptionProvider(TranscriptionProvider):
             }
 
         cfg = self._config()
-        model_id = model or cfg.get("model") or DEFAULT_MODEL
+        primary_model = model or cfg.get("model") or DEFAULT_MODEL
+        fallback_model = cfg.get("fallback_model")
+        models = [str(primary_model)]
+        if fallback_model and str(fallback_model) not in models:
+            models.append(str(fallback_model))
         base_url = (cfg.get("base_url") or DEFAULT_BASE_URL).rstrip("/")
         url = f"{base_url}/audio/transcriptions"
         lang = (language or cfg.get("language") or "").strip()
@@ -148,58 +153,59 @@ class OpenRouterTranscriptionProvider(TranscriptionProvider):
                 "error": f"Could not read audio file: {e}",
             }
 
-        payload: Dict[str, Any] = {
-            "model": model_id,
-            "input_audio": {"data": audio_b64, "format": fmt},
-        }
-        if lang:
-            payload["language"] = lang
+        errors: List[str] = []
+        for model_id in models:
+            payload: Dict[str, Any] = {
+                "model": model_id,
+                "input_audio": {"data": audio_b64, "format": fmt},
+            }
+            if lang:
+                payload["language"] = lang
 
-        req = Request(
-            url,
-            data=json.dumps(payload).encode("utf-8"),
-            method="POST",
-            headers={
-                "Authorization": f"Bearer {api_key}",
-                "Content-Type": "application/json",
-            },
-        )
-
-        try:
-            with urlopen(req, timeout=60) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-            transcript_text = ""
-            if isinstance(data, dict):
-                transcript_text = (data.get("text") or "").strip()
-            logger.info(
-                "Transcribed %s via OpenRouter (%s, %d chars)",
-                Path(file_path).name, model_id, len(transcript_text),
+            req = Request(
+                url,
+                data=json.dumps(payload).encode("utf-8"),
+                method="POST",
+                headers={
+                    "Authorization": f"Bearer {api_key}",
+                    "Content-Type": "application/json",
+                },
             )
-            return {"success": True, "transcript": transcript_text, "provider": "openrouter"}
-        except HTTPError as e:
-            detail = ""
+
             try:
-                detail = e.read().decode("utf-8")[:300]
-            except Exception:
-                pass
-            return {
-                "success": False,
-                "transcript": "",
-                "provider": "openrouter",
-                "error": f"OpenRouter STT HTTP {e.code}: {detail or e.reason}",
-            }
-        except URLError as e:
-            return {
-                "success": False,
-                "transcript": "",
-                "provider": "openrouter",
-                "error": f"OpenRouter STT connection error: {e.reason}",
-            }
-        except Exception as e:  # noqa: BLE001 — convert to standard error envelope
-            logger.error("OpenRouter transcription failed: %s", e, exc_info=True)
-            return {
-                "success": False,
-                "transcript": "",
-                "provider": "openrouter",
-                "error": f"Transcription failed: {e}",
-            }
+                with urlopen(req, timeout=60) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+                transcript_text = ""
+                if isinstance(data, dict):
+                    transcript_text = (data.get("text") or "").strip()
+                if not transcript_text:
+                    raise RuntimeError("OpenRouter returned an empty transcript")
+                logger.info(
+                    "Transcribed %s via OpenRouter (%s, %d chars)",
+                    Path(file_path).name, model_id, len(transcript_text),
+                )
+                return {
+                    "success": True,
+                    "transcript": transcript_text,
+                    "provider": "openrouter",
+                    "model": model_id,
+                }
+            except HTTPError as e:
+                detail = ""
+                try:
+                    detail = e.read().decode("utf-8")[:300]
+                except Exception:
+                    pass
+                errors.append(f"{model_id}: HTTP {e.code}: {detail or e.reason}")
+            except URLError as e:
+                errors.append(f"{model_id}: connection error: {e.reason}")
+            except Exception as e:  # noqa: BLE001 — continue to configured fallback
+                logger.warning("OpenRouter transcription failed for %s: %s", model_id, e)
+                errors.append(f"{model_id}: {e}")
+
+        return {
+            "success": False,
+            "transcript": "",
+            "provider": "openrouter",
+            "error": "; ".join(errors),
+        }

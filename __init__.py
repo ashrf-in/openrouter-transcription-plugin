@@ -17,7 +17,7 @@ Activate with ``stt.provider: openrouter`` in config.yaml.
 
 from __future__ import annotations
 
-from openrouter.provider import OpenRouterTranscriptionProvider
+from .openrouter.provider import OpenRouterTranscriptionProvider
 
 
 def register(ctx) -> None:
